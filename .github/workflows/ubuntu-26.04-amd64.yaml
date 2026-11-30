@@ -1,0 +1,104 @@
+name: Ubuntu 26.04 AMD64
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-2604-amd64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Verify target platform
+        run: |
+          set -euxo pipefail
+          . /etc/os-release
+          test "$ID" = ubuntu
+          test "$VERSION_ID" = 26.04
+          test "$(dpkg --print-architecture)" = amd64
+
+      - name: Install OBS 33 PPA and build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends software-properties-common
+          sudo add-apt-repository -y ppa:obsproject/obs-studio
+          sudo apt-get update
+          apt-cache policy obs-studio libobs-dev
+          candidate=$(apt-cache policy obs-studio | awk '/Candidate:/ {print $2}')
+          case "$candidate" in
+            33.*obsproject*~resolute*) ;;
+            *) echo "Expected OBS 33 PPA package for resolute, got $candidate" >&2; exit 1 ;;
+          esac
+          sudo apt-get install -y --no-install-recommends \
+            "obs-studio=$candidate" cmake ninja-build build-essential pkg-config \
+            libcurl4-openssl-dev libsimde-dev libgl-dev libegl-dev libgles-dev \
+            libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            qt6-base-dev qt6-base-private-dev libqt6svg6-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
+            dpkg-dev binutils
+          dpkg-query -W obs-studio
+          dpkg -L obs-studio | grep -E '(/cmake/|obs\.h$|obs-frontend-api\.h$)' || true
+
+      - name: Configure and compile
+        run: |
+          set -euxo pipefail
+          cmake -S . -B build_x86_64 -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu
+          cmake --build build_x86_64 --parallel 2
+
+      - name: Package and verify AMD64 Debian artifact
+        run: |
+          set -euxo pipefail
+          version=$(jq -r .version buildspec.json)
+          mkdir -p artifacts
+          cpack --config build_x86_64/CPackConfig.cmake -G DEB \
+            -D CPACK_PACKAGE_VERSION="${version}+adfree.${GITHUB_SHA:0:9}" \
+            -D CPACK_DEBIAN_PACKAGE_MAINTAINER="Independent ad-free fork" \
+            -D CPACK_DEBIAN_PACKAGE_DEPENDS="obs-studio (>= 33.0.0), obs-studio (<< 34~)" \
+            -D CPACK_DEBIAN_DEBUGINFO_PACKAGE=OFF \
+            -D CPACK_PACKAGE_FILE_NAME="vertical-canvas-adfree-ubuntu-26.04-amd64"
+          package=release/vertical-canvas-adfree-ubuntu-26.04-amd64.deb
+          test -f "$package"
+          test "$(dpkg-deb -f "$package" Architecture)" = amd64
+          dpkg-deb -I "$package"
+          dpkg-deb -c "$package"
+          dpkg-deb -x "$package" /tmp/vertical-canvas-package
+          plugin=/tmp/vertical-canvas-package/usr/lib/x86_64-linux-gnu/obs-plugins/vertical-canvas.so
+          test -f "$plugin"
+          readelf -h "$plugin"
+          if strings "$plugin" | grep -E 'api[.]aitum[.]tv|partnerBlocks|InstallGUID' > /tmp/ad-markers; then
+            cat /tmp/ad-markers
+            exit 1
+          fi
+          ldd "$plugin" | tee /tmp/vertical-canvas-ldd
+          if grep -q 'not found' /tmp/vertical-canvas-ldd; then exit 1; fi
+          sudo apt-get -s install "$PWD/$package"
+          cp "$package" artifacts/
+          git archive --format=tar.gz --prefix=vertical-canvas-source/ -o artifacts/vertical-canvas-source.tar.gz HEAD
+          (cd artifacts && sha256sum *.deb *.tar.gz > SHA256SUMS)
+
+      - name: Upload Debian package and corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: vertical-canvas-adfree-ubuntu-26.04-amd64
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
