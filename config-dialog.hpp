@@ -1,3 +1,4 @@
+// Modified 2026-11-29: remove obsolete upstream update warning UI.
 #pragma once
 
 #include <QCheckBox>
@@ -29,7 +30,6 @@ class OBSBasicSettings : public QDialog {
 	Q_PROPERTY(QIcon advancedIcon READ GetAdvancedIcon WRITE SetAdvancedIcon DESIGNABLE true)
 private:
 	CanvasDock *canvasDock;
-	QLabel *newVersion;
 	QListWidget *listWidget;
 	QComboBox *resolution;
 	QSpinBox *streamingVideoBitrate;
