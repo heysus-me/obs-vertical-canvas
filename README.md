@@ -2,6 +2,10 @@
 
 Plugin for [OBS Studio](https://github.com/obsproject/obs-studio) to add vertical canvas by [![Aitum logo](media/aitum.png) Aitum](https://aitum.tv)
 
+## Independent ad-free fork
+
+Modified 2026-11-29: removes remotely delivered promotional blocks, donation and website buttons, and upstream automatic update requests (including the OBS installation GUID). Update notices from Aitum are disabled; obtain future builds from this fork. This is an independent fork, not endorsed by Aitum. Original authorship and GPL licensing are retained. Upstream support links below are retained for attribution and reference; they do not provide support for this fork.
+
 # Support
 
 Currently supported distributions can be found at:
